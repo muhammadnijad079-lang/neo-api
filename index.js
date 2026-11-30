@@ -4,7 +4,7 @@ app.use(【entity-express¦canonical_name=express】.json());
 const PORT = process.env.PORT || 3000;
 
 app.get('/', (req, res) => {
-  res.send('NEO Running - V10 【entity-WHO¦canonical_name=WHO】 FIRST!');
+  res.send('NEO Running - V12 CORRECT!');
 });
 
 app.post('/api/neo-chat', async (req, res) => {
@@ -18,22 +18,24 @@ app.post('/api/neo-chat', async (req, res) => {
     } catch (e) {}
   }
 
-  // 【entity-WHO¦canonical_name=WHO】 IS - DuckDuckGo ആദ്യം! 【entity-Wikipedia¦canonical_name=Wikipedia】 അല്ല!
-  if (lower.includes('【entity-who¦canonical_name=WHO】 is')) {
+  // WHO IS - Infobox-ൽ നിന്ന് പേര് എടുക്കും - Summary Copy അല്ല!
+  if (lower.includes(' who is')) {
     try {
-      const ddgUrl = 'https://api.duckduckgo.com/?q=' + encodeURIComponent(msg) + '&format=json&no_html=1&skip_disambig=1';
-      const ddgRes = await fetch(ddgUrl);
-      const ddgData = await ddgRes.json();
-      if (ddgData.AbstractText) {
-        return res.json({ reply: ddgData.AbstractText.split('. ').slice(0, 2).join('. ') + '.' });
-      }
-      if (ddgData.RelatedTopics && ddgData.RelatedTopics[0] && ddgData.RelatedTopics[0].Text) {
-        return res.json({ reply: ddgData.RelatedTopics[0].Text });
+      let title = msg.replace(/who is|who's|the|current|\?/gi, '').trim();
+      title = title.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+      const url = 'https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&titles=' + encodeURIComponent(title) + '&format=json&formatversion=2&origin=*';
+      const r = await fetch(url);
+      const d = await r.json();
+      const text = d.query.pages[0].revisions[0].content || '';
+      const m = text.match(/incumbent\s*=\s*\[\[([^\]|]+)/i) || text.match(/founders?\s*=\s*([^\n]+)/i);
+      if (m) {
+        let name = m[1].replace(/\[\[|\]\]/g, '').trim();
+        return res.json({ reply: 'The current ' + title + ' is ' + name + '.' });
       }
     } catch (e) {}
   }
 
-  // WHAT IS / മറ്റെല്ലാം - 【entity-Wikipedia¦canonical_name=Wikipedia】
+  // WHAT IS / മറ്റെല്ലാം - Live Search
   try {
     const searchUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(msg) + '&format=json&origin=*';
     const sRes = await fetch(searchUrl);
@@ -52,4 +54,4 @@ app.post('/api/neo-chat', async (req, res) => {
   return res.json({ reply: 'NEO: Please ask again!' });
 });
 
-app.listen(PORT, () => console.log('NEO V10 Running!'));
+app.listen(PORT, () => console.log('NEO V12 Running!'));
