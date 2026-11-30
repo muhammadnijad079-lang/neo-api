@@ -3,25 +3,18 @@ const app = express();
 app.use(express.json());
 const PORT = process.env.PORT || 3000;
 
-app.get('/', (req, res) => res.send('NEO Running - WHO NAME FIXED!'));
+app.get('/', (req, res) => res.send('NEO Running - GOOGLE STYLE!'));
 
-// Helper - Wikipedia Infobox-ൽ നിന്ന് Incumbent / പേര് എടുക്കും!
-async function getNameFromWikipedia(title) {
+// Google Style - Wikidata-യിൽ നിന്ന് Answer എടുക്കും!
+async function getAnswerFromWikidata(questionTitle) {
   try {
-    const url = `https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`;
-    const res = await fetch(url);
+    // Wikidata SPARQL - Position-ന്റെ Officeholder ആരാണെന്ന് ചോദിക്കും!
+    const sparql = `SELECT ?personLabel WHERE { ?position rdfs:label "${questionTitle}"@en; wdt:P1308 ?person. SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 1`;
+    const url = `https://query.wikidata.org/sparql?query=${encodeURIComponent(sparql)}&format=json`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'NEO-AI/1.0' } });
     const data = await res.json();
-    const text = data.query.pages[0].revisions[0].content || "";
-    // incumbent = [[【entity-Narendra Modi¦canonical_name=Narendra Modi】]] എന്ന് കണ്ടുപിടിക്കും!
-    const patterns = [
-      /incumbent\s*=\s*\[\[([^\]|]+)/i,
-      /officeholder\s*=\s*\[\[([^\]|]+)/i,
-      /current\s*=\s*\[\[([^\]|]+)/i,
-      /holder\s*=\s*\[\[([^\]|]+)/i,
-    ];
-    for (let p of patterns) {
-      const m = text.match(p);
-      if (m) return m[1].trim();
+    if (data.results.bindings.length > 0) {
+      return data.results.bindings[0].personLabel.value;
     }
     return null;
   } catch (e) { return null; }
@@ -40,30 +33,37 @@ app.post('/api/neo-chat', async (req, res) => {
     } catch (e) {}
   }
 
-  const isWho = lower.startsWith('who is') || lower.includes('who is') || lower.includes('ആരാണ്');
-  const wantLong = lower.includes('long') || lower.includes('detail') || lower.includes('explain');
+  const isWho = lower.includes('who is') || lower.includes('ആരാണ്');
+  const wantLong = lower.includes('long') || lower.includes('detail');
 
-  // WHO IS - ആരാണ്? -> Infobox-ൽ നിന്ന് പേര് മാത്രം!
+  // WHO IS - Google Style! 【entity-Wikidata¦canonical_name=Wikipedia】-യിൽ നിന്ന് പേര്!
   if (isWho) {
     try {
-      // 1. ചോദ്യത്തിൽ നിന്ന് Title എടുക്കും: "Prime Minister of India"
       let title = msg.replace(/who is|who's|the|current|ആരാണ്|\?/gi, '').trim();
-      // Title Capitalize ചെയ്യും: "prime minister of india" -> "Prime Minister of India"
       title = title.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-      
-      const name = await getNameFromWikipedia(title);
+      // ഉദാ: "Prime Minister of India"
+      const name = await getAnswerFromWikidata(title);
       if (name) {
-        // ✅ പേര് കിട്ടി! Short Paragraph അല്ല, പേര് തന്നെ!
+        // ✅ Google പോലെ! "The current Prime Minister of India is Narendra Modi"
         if (wantLong) {
-          return res.json({ reply: `${title} is ${name}. Want more details? Ask 'what is ${title}'` });
+          return res.json({ reply: `The current ${title} is ${name}.` });
         } else {
-          return res.json({ reply: `${title} is ${name}.` });
+          return res.json({ reply: `The current ${title} is ${name}.` });
         }
+      }
+      // Wikidata-യിൽ ഇല്ലെങ്കിൽ - Wikipedia Page-ന്റെ ഉള്ളിൽ നിന്ന് തിരയും!
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`;
+      const wRes = await fetch(wikiUrl);
+      const wData = await wRes.json();
+      const text = wData.query.pages[0].revisions[0].content || "";
+      const m = text.match(/incumbent\s*=\s*\[\[([^\]|]+)/i);
+      if (m) {
+        return res.json({ reply: `The current ${title} is ${m[1].trim()}.` });
       }
     } catch (e) {}
   }
 
-  // WHAT IS / മറ്റെല്ലാം - Definition
+  // WHAT IS / മറ്റെല്ലാം - Wikipedia Summary
   try {
     const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(msg)}&format=json&origin=*`;
     const searchRes = await fetch(searchUrl);
@@ -75,10 +75,7 @@ app.post('/api/neo-chat', async (req, res) => {
       const data = await wikiRes.json();
       if (data.extract) {
         if (wantLong) return res.json({ reply: data.extract });
-        else {
-          const short = data.extract.split('. ').slice(0, 2).join('. ') + '.';
-          return res.json({ reply: short });
-        }
+        else return res.json({ reply: data.extract.split('. ').slice(0, 2).join('. ') + '.' });
       }
     }
   } catch (e) {}
@@ -86,4 +83,4 @@ app.post('/api/neo-chat', async (req, res) => {
   return res.json({ reply: "NEO Live-ൽ തിരയുന്നു, വീണ്ടും ചോദിക്കൂ!" });
 });
 
-app.listen(PORT, () => console.log('NEO Running - WHO NAME!'));
+app.listen(PORT, () => console.log('NEO Running - GOOGLE STYLE!'));
