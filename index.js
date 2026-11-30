@@ -1,10 +1,10 @@
-const 【entity-express¦canonical_name=express】 = require('【entity-express¦canonical_name=express】');
-const app = 【entity-express¦canonical_name=express】();
-app.use(【entity-express¦canonical_name=express】.json());
+const express = require('express');
+const app = express();
+app.use(express.json());
 const PORT = process.env.PORT || 3000;
 
 app.get('/', (req, res) => {
-  res.send('NEO Running - V12 CORRECT!');
+  res.send('NEO Running - V13 GOOGLE STYLE CLEAN!');
 });
 
 app.post('/api/neo-chat', async (req, res) => {
@@ -18,24 +18,23 @@ app.post('/api/neo-chat', async (req, res) => {
     } catch (e) {}
   }
 
-  // WHO IS - Infobox-ൽ നിന്ന് പേര് എടുക്കും - Summary Copy അല്ല!
-  if (lower.includes(' who is')) {
+  const isWho = lower.includes('【entity-who¦canonical_name=WHO】 is') || lower.includes('【entity-who¦canonical_name=WHO】 are');
+  const wantLong = lower.includes('long') || lower.includes('detail') || lower.includes('explain');
+
+  // 【entity-WHO¦canonical_name=WHO】 IS - Google Style - DuckDuckGo ആദ്യം, 【entity-Wikipedia¦canonical_name=Wikipedia】 രണ്ടാമത്
+  if (isWho) {
     try {
-      let title = msg.replace(/who is|who's|the|current|\?/gi, '').trim();
-      title = title.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-      const url = 'https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&titles=' + encodeURIComponent(title) + '&format=json&formatversion=2&origin=*';
-      const r = await fetch(url);
-      const d = await r.json();
-      const text = d.query.pages[0].revisions[0].content || '';
-      const m = text.match(/incumbent\s*=\s*\[\[([^\]|]+)/i) || text.match(/founders?\s*=\s*([^\n]+)/i);
-      if (m) {
-        let name = m[1].replace(/\[\[|\]\]/g, '').trim();
-        return res.json({ reply: 'The current ' + title + ' is ' + name + '.' });
+      const ddgUrl = 'https://api.duckduckgo.com/?q=' + encodeURIComponent(msg) + '&format=json&no_html=1&skip_disambig=1';
+      const ddgRes = await fetch(ddgUrl);
+      const ddgData = await ddgRes.json();
+      if (ddgData.AbstractText) {
+        const short = ddgData.AbstractText.split('. ').slice(0, 2).join('. ') + '.';
+        return res.json({ reply: short });
       }
     } catch (e) {}
   }
 
-  // WHAT IS / മറ്റെല്ലാം - Live Search
+  // എല്ലാ ചോദ്യത്തിനും - Live Search - Clean Answer!
   try {
     const searchUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(msg) + '&format=json&origin=*';
     const sRes = await fetch(searchUrl);
@@ -46,12 +45,25 @@ app.post('/api/neo-chat', async (req, res) => {
       const wRes = await fetch(wikiUrl);
       const wData = await wRes.json();
       if (wData.extract) {
-        return res.json({ reply: wData.extract.split('. ').slice(0, 2).join('. ') + '.' });
+        if (wantLong) {
+          return res.json({ reply: wData.extract });
+        }
+        const clean = wData.extract.split('. ').slice(0, 2).join('. ') + '.';
+        return res.json({ reply: clean });
       }
     }
   } catch (e) {}
 
-  return res.json({ reply: 'NEO: Please ask again!' });
+  try {
+    const ddgUrl2 = 'https://api.duckduckgo.com/?q=' + encodeURIComponent(msg) + '&format=json&no_html=1&skip_disambig=1';
+    const ddgRes2 = await fetch(ddgUrl2);
+    const ddgData2 = await ddgRes2.json();
+    if (ddgData2.AbstractText) {
+      return res.json({ reply: ddgData2.AbstractText.split('. ').slice(0, 2).join('. ') + '.' });
+    }
+  } catch (e) {}
+
+  return res.json({ reply: 'NEO: I am learning this, please ask again in a moment!' });
 });
 
-app.listen(PORT, () => console.log('NEO V12 Running!'));
+app.listen(PORT, () => console.log('NEO V13 Running!'));
