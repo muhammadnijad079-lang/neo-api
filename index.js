@@ -3,7 +3,9 @@ const app = 【entity-express¦canonical_name=express】();
 app.use(【entity-express¦canonical_name=express】.json());
 const PORT = process.env.PORT || 3000;
 
-app.get('/', (req, res) => res.send('NEO Running - V6 CLEAN!'));
+app.get('/', (req, res) => {
+  res.send('NEO Running - V7 CLEAN FIXED!');
+});
 
 app.post('/api/neo-chat', async (req, res) => {
   const msg = (req.body.message || '').toString().trim();
@@ -16,7 +18,7 @@ app.post('/api/neo-chat', async (req, res) => {
     } catch (e) {}
   }
 
-  if (lower.includes('prime minister') && lower.includes('india') && lower.includes('who')) {
+  if (lower.includes('prime minister') && lower.includes('india')) {
     return res.json({ reply: 'The current Prime Minister of India is 【entity-Narendra Modi¦canonical_name=Narendra Modi】.' });
   }
 
@@ -24,7 +26,7 @@ app.post('/api/neo-chat', async (req, res) => {
     return res.json({ reply: 'The founders of Google are Larry Page and Sergey Brin.' });
   }
 
-  if (lower.includes('president') && lower.includes('india') && lower.includes('who')) {
+  if (lower.includes('president') && lower.includes('india')) {
     return res.json({ reply: 'The current President of India is Droupadi Murmu.' });
   }
 
@@ -46,4 +48,4 @@ app.post('/api/neo-chat', async (req, res) => {
   return res.json({ reply: 'NEO: Please ask again!' });
 });
 
-app.listen(PORT, () => console.log('NEO V6 Running!'));
+app.listen(PORT, () => console.log('NEO V7 Running!'));
