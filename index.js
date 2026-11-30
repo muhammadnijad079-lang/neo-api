@@ -3,13 +3,35 @@ const app = express();
 app.use(express.json());
 const PORT = process.env.PORT || 3000;
 
-app.get('/', (req, res) => res.send('NEO Running - WHO vs WHAT FIXED!'));
+app.get('/', (req, res) => res.send('NEO Running - WHO NAME FIXED!'));
+
+// Helper - Wikipedia Infobox-ൽ നിന്ന് Incumbent / പേര് എടുക്കും!
+async function getNameFromWikipedia(title) {
+  try {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const text = data.query.pages[0].revisions[0].content || "";
+    // incumbent = [[【entity-Narendra Modi¦canonical_name=Narendra Modi】]] എന്ന് കണ്ടുപിടിക്കും!
+    const patterns = [
+      /incumbent\s*=\s*\[\[([^\]|]+)/i,
+      /officeholder\s*=\s*\[\[([^\]|]+)/i,
+      /current\s*=\s*\[\[([^\]|]+)/i,
+      /holder\s*=\s*\[\[([^\]|]+)/i,
+    ];
+    for (let p of patterns) {
+      const m = text.match(p);
+      if (m) return m[1].trim();
+    }
+    return null;
+  } catch (e) { return null; }
+}
 
 app.post('/api/neo-chat', async (req, res) => {
   const msg = (req.body.message || req.body.prompt || '').toString().trim();
   const lower = msg.toLowerCase();
 
-  // 1. CALCULATION
+  // CALCULATION
   const isCalc = /^[0-9+\-*/().\s]+$/.test(msg) && /[+\-*/]/.test(msg);
   if (isCalc) {
     try {
@@ -18,49 +40,30 @@ app.post('/api/neo-chat', async (req, res) => {
     } catch (e) {}
   }
 
-  const isWho = lower.startsWith('who is') || lower.startsWith('who are') || lower.includes('who is the') || lower.includes('ആരാണ്');
+  const isWho = lower.startsWith('who is') || lower.includes('who is') || lower.includes('ആരാണ്');
   const wantLong = lower.includes('long') || lower.includes('detail') || lower.includes('explain');
 
-  // 2. WHO IS - ആരാണ്? -> പേര് മാത്രം! Live-ൽ നിന്ന്!
+  // WHO IS - ആരാണ്? -> Infobox-ൽ നിന്ന് പേര് മാത്രം!
   if (isWho) {
     try {
-      // DuckDuckGo - WHO ചോദ്യത്തിന് പേര് നന്നായി തരും!
-      const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(msg)}&format=json&no_html=1&skip_disambig=1`;
-      const ddgRes = await fetch(ddgUrl);
-      const ddgData = await ddgRes.json();
-      if (ddgData.AbstractText) {
-        // Abstract-ൽ നിന്ന് ആദ്യത്തെ 1 വാചകം മാത്രം - അതിൽ പേര് ഉണ്ടാകും!
-        const first = ddgData.AbstractText.split('. ')[0] + '.';
-        return res.json({ reply: first + (wantLong ? "\n\n" + ddgData.AbstractText : "") });
-      }
-      // DuckDuckGo-യിൽ ഇല്ലെങ്കിൽ 【entity-Wikipedia¦canonical_name=Wikipedia】-യിൽ നിന്ന് പേര് എടുക്കും
-      const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(msg)}&format=json&origin=*`;
-      const sRes = await fetch(searchUrl);
-      const sData = await sRes.json();
-      if (sData.query && sData.query.search.length > 0) {
-        // Search result-ന്റെ Snippet-ൽ നിന്ന് പേര് കിട്ടും!
-        // ഉദാ: "【entity-Narendra Modi¦canonical_name=Narendra Modi】 is the Prime Minister..."
-        // 【entity-Wikipedia¦canonical_name=Wikipedia】 Search-ന്റെ ആദ്യത്തെ Result-ന്റെ Title അല്ല, Snippet ആണ് നോക്കുന്നത്!
-        // നേരിട്ട് 【entity-Wikidata¦canonical_name=Wikipedia】-യിൽ നിന്ന് എടുക്കാൻ ശ്രമിക്കും:
-        const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(sData.query.search[0].title)}`;
-        const wRes = await fetch(wikiUrl);
-        const wData = await wRes.json();
-        if (wData.extract) {
-          // Extract-ൽ നിന്ന് "is ..." ഉള്ള വാചകം കണ്ടുപിടിക്കും
-          const sentences = wData.extract.split('. ');
-          // "【entity-Narendra Modi¦canonical_name=Narendra Modi】" പോലെ പേര് ഉള്ള വാചകം തിരയും
-          for (let s of sentences) {
-            if (s.includes('is the') && s.length < 150) {
-              return res.json({ reply: s + '.' });
-            }
-          }
-          return res.json({ reply: sentences.slice(0, 2).join('. ') + '.' });
+      // 1. ചോദ്യത്തിൽ നിന്ന് Title എടുക്കും: "Prime Minister of India"
+      let title = msg.replace(/who is|who's|the|current|ആരാണ്|\?/gi, '').trim();
+      // Title Capitalize ചെയ്യും: "prime minister of india" -> "Prime Minister of India"
+      title = title.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+      
+      const name = await getNameFromWikipedia(title);
+      if (name) {
+        // ✅ പേര് കിട്ടി! Short Paragraph അല്ല, പേര് തന്നെ!
+        if (wantLong) {
+          return res.json({ reply: `${title} is ${name}. Want more details? Ask 'what is ${title}'` });
+        } else {
+          return res.json({ reply: `${title} is ${name}.` });
         }
       }
     } catch (e) {}
   }
 
-  // 3. WHAT IS / മറ്റെല്ലാം - Definition / Long / Short
+  // WHAT IS / മറ്റെല്ലാം - Definition
   try {
     const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(msg)}&format=json&origin=*`;
     const searchRes = await fetch(searchUrl);
@@ -83,4 +86,4 @@ app.post('/api/neo-chat', async (req, res) => {
   return res.json({ reply: "NEO Live-ൽ തിരയുന്നു, വീണ്ടും ചോദിക്കൂ!" });
 });
 
-app.listen(PORT, () => console.log('NEO Running - WHO vs WHAT!'));
+app.listen(PORT, () => console.log('NEO Running - WHO NAME!'));
