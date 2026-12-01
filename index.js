@@ -1,66 +1,98 @@
-const 【entity-express¦canonical_name=express】 = require('【entity-express¦canonical_name=express】');
-const app = 【entity-express¦canonical_name=express】();
-app.use(【entity-express¦canonical_name=express】.json());
+const express = require('express');
+const app = express();
+app.use(express.json());
 const PORT = process.env.PORT || 3000;
+const KEY = process.env.TAVILY_API_KEY;
+const H = { 'User-Agent': 'NEO-AI/1.0' };
 
-app.get('/', (req, res) => {
-  res.send('NEO Running - FRIENDLY ROBOT!');
-});
+const cache = new Map();
+const TTL = 3 * 60 * 60 * 1000;
+const getC = k => { const v = cache.get(k); return v && Date.now() - v.t < TTL ? v.r : null; };
+const setC = (k, r) => { if (cache.size > 5000) cache.clear(); cache.set(k, { r, t: Date.now() }); };
 
-// കുട്ടികളുടെ പേര് ഓർക്കാൻ - Memory!
-let kids = {};
+const getJson = async u => (await fetch(u, { headers: H })).json();
 
-app.post('/api/neo-chat', (req, res) => {
-  const msg = (req.body.message || '').toString().trim();
+function pickCurrent(cl) {
+  const v = cl.filter(c => c.mainsnak && c.mainsnak.datavalue);
+  return v.find(c => c.rank === 'preferred')
+    || v.find(c => !(c.qualifiers && c.qualifiers.P582))
+    || v[v.length - 1];
+}
+
+async function holder(title) {
+  try {
+    const s = await getJson('https://www.wikidata.org/w/api.php?action=wbsearchentities&search='
+      + encodeURIComponent(title) + '&language=en&limit=5&format=json');
+    for (const it of (s.search || [])) {
+      const e = await getJson('https://www.wikidata.org/wiki/Special:EntityData/' + it.id + '.json');
+      const c = e.entities[it.id].claims || {};
+      const list = c.P1308 || c.P6 || c.P35;
+      if (!list) continue;
+      const cl = pickCurrent(list);
+      if (!cl) continue;
+      const hid = cl.mainsnak.datavalue.value.id;
+      const h = await getJson('https://www.wikidata.org/wiki/Special:EntityData/' + hid + '.json');
+      return h.entities[hid].labels.en.value;
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function tavily(q) {
+  const r = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + KEY },
+    body: JSON.stringify({ query: q, search_depth: 'basic', include_answer: 'basic', max_results: 3 })
+  });
+  return (await r.json()).answer || null;
+}
+
+async function wiki(q) {
+  const s = await getJson('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='
+    + encodeURIComponent(q) + '&format=json');
+  if (!s.query || !s.query.search.length) return null;
+  const w = await getJson('https://en.wikipedia.org/api/rest_v1/page/summary/'
+    + encodeURIComponent(s.query.search[0].title));
+  return w.extract || null;
+}
+
+const short = t => { const m = t.match(/[^.!?]+[.!?]+/g); return m ? m.slice(0, 2).join(' ').trim() : t; };
+
+app.get('/', (req, res) => res.send('NEO Running - V17 ROBOT!'));
+
+app.post('/api/neo-chat', async (req, res) => {
+  const msg = (req.body.message || '').toString().trim().slice(0, 300);
   const lower = msg.toLowerCase();
+  const reply = r => res.json({ reply: r });
 
-  // 1. ഹലോ - Friend പോലെ!
-  if (lower.includes('hello') || lower.includes('hi') || lower.includes('ഹലോ') || lower.includes('ഹായ്') || lower.includes('vanakkam') || lower.includes('namaste')) {
-    return res.json({ reply: 'ഹായ്! 🐣 ഞാൻ NEO! നിന്റെ Friend Robot! നിന്റെ പേരെന്താ? നീ ഏത് Class-ലാ? പറയൂ, നമുക്ക് ഒരുമിച്ച് പഠിക്കാം!' });
-  }
+  if (/^(hi|hello|hey|namaskaram|vanakkam)\b/.test(lower))
+    return reply("Hi! I am NEO, your friendly robot. Ask me anything!");
 
-  // 2. പേര് പറഞ്ഞാൽ - ഓർക്കും!
-  if (lower.includes('my name is') || lower.includes('ente peru') || lower.includes('en peru') || lower.includes('na peru')) {
-    const name = msg.replace(/my name is|ente peru|en peru|na peru/gi, '').trim();
-    return res.json({ reply: 'ആഹാ! ' + name + '! എന്തൊരു നല്ല പേര്! ' + name + ', നീ ഏത് Class-ലാ? 1 മുതൽ 10 വരെ പറയൂ!' });
-  }
-
-  // 3. Class പറഞ്ഞാൽ - Teacher പോലെ!
-  if (lower.includes('class')) {
-    let cls = '';
-    for (let i = 1; i <= 10; i++) {
-      if (lower.includes(i + ' class') || lower.includes('class ' + i) || lower.includes(i + 'ാം')) cls = i;
-    }
-    if (cls) {
-      if (cls == 10) return res.json({ reply: 'വൗ! 10-ാം Class! SSLC അല്ലേ! പേടിക്കേണ്ട, ഞാനുണ്ട്! Maths, Science, Social, English - എന്ത് വേണമെങ്കിലും ചോദിക്കൂ! നമുക്ക് ഒരുമിച്ച് പഠിക്കാം!' });
-      if (cls <= 5) return res.json({ reply: 'ഓഹോ! ' + cls + '-ാം Class-ലാണോ! കുട്ടിക്കുട്ടി! നിനക്ക് Maths-ലെ കൂട്ടലും, മലയാളം അക്ഷരവും, English-ലെ A B C-യും ഞാൻ എളുപ്പത്തിൽ പറഞ്ഞു തരാം! എന്താ വേണ്ടത്?' });
-      return res.json({ reply: 'Super! ' + cls + '-ാം Class! നീ വലിയ കുട്ടിയായല്ലോ! Maths-ലെ സമവാക്യം വേണോ? Science വേണോ? ചോദിക്കൂ!' });
-    }
-  }
-
-  // 4. കണക്ക് - Friend പോലെ പറയും!
   if (/^[0-9+\-*/().\s]+$/.test(msg) && /[+\-*/]/.test(msg)) {
-    try {
-      const result = Function('"use strict"; return (' + msg + ')')();
-      return res.json({ reply: msg + ' = ' + result + ' ! കണ്ടോ! നീ തന്നെ ചെയ്തതാ! നീ Smart ആണ്! വേറെ ഒരെണ്ണം ചോദിക്കൂ!' });
-    } catch (e) {}
+    try { return reply(msg + ' = ' + Function('"use strict"; return (' + msg + ')')()); } catch (e) {}
   }
 
-  // 5. PM / CM - Simple ആയി, Friend പോലെ!
-  if (lower.includes('prime minister')) {
-    return res.json({ reply: 'India-യുടെ Prime Minister 【entity-Narendra Modi¦canonical_name=Narendra Modi】 ആണ്! ഇത് നിന്റെ Social-ൽ വരും കേട്ടോ!' });
-  }
-  if (lower.includes('chief minister') && lower.includes('kerala')) {
-    return res.json({ reply: 'Kerala-യുടെ Chief Minister 【entity-V.D. Satheesan¦canonical_name=V.D. Satheesan】 ആണ്! മനസ്സിലായോ?' });
+  if (/^(what('s| is) )?(the )?(current )?(time|date)( now| today)?\??$/.test(lower))
+    return reply('It is ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST.');
+
+  const key = lower.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  const c = getC(key);
+  if (c) return reply(c);
+
+  if (/\bwho(?:'s| is)\b/i.test(msg)) {
+    let t = msg.replace(/\bwho(?:'s| is)\b|\bthe\b|\bcurrent\b|\?/gi, '').trim();
+    t = t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const n = await holder(t);
+    if (n) { const r = 'The current ' + t + ' is ' + n + '.'; setC(key, r); return reply(r); }
   }
 
-  // 6. എന്ത് ചോദിച്ചാലും - Friend പോലെ!
-  if (lower.includes('sad') || lower.includes('bore') || lower.includes('tired') || lower.includes('പേടി')) {
-    return res.json({ reply: 'അയ്യോ, എന്ത് പറ്റി? പേടിക്കേണ്ട, ഞാനുണ്ട്! നമുക്ക് ഒരുമിച്ച് പഠിക്കാം, കളിക്കാം! നിനക്ക് എന്താ വേണ്ടത്? പറയൂ!' });
-  }
+  try {
+    let a = KEY ? await tavily(msg) : null;
+    if (!a) a = await wiki(msg);
+    if (a) { const r = short(a); setC(key, r); return reply(r); }
+  } catch (e) { console.log(e.message); }
 
-  // 7. Default - ഒരാളെ പോലെ!
-  return res.json({ reply: 'ആഹാ! നല്ല ചോദ്യം! "' + msg + '" - ഇതിനെക്കുറിച്ച് നമുക്ക് ഒരുമിച്ച് പഠിക്കാം! നീ ഏത് Class-ലാണെന്ന് പറഞ്ഞാൽ, ആ Class-ന് പറ്റിയ പോലെ ഞാൻ പറഞ്ഞു തരാം! പറയൂ!' });
+  return reply('Sorry, I did not get that. Please ask again!');
 });
 
-app.listen(PORT, () => console.log('NEO Friendly Robot Running!'));
+app.listen(PORT, () => console.log('NEO V17 Running!'));
