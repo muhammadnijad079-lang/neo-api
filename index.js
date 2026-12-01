@@ -14,18 +14,37 @@ const setC = (k, r) => { if (cache.size > 5000) cache.clear(); cache.set(k, { r,
 const getJson = async u => (await fetch(u, { headers: H })).json();
 
 // ---------- translate ----------
+const BROWSER = {
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
+};
+
 async function tr(text, from, to) {
+  // 1. Google
   try {
-    const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
-      + from + '&tl=' + to + '&dt=t&q=' + encodeURIComponent(text));
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
+      + from + '&tl=' + to + '&dt=t&q=' + encodeURIComponent(text), { headers: BROWSER });
+    const j = await r.json();
     const out = j[0].map(x => x[0]).join('');
     if (out) return out;
-  } catch (e) { console.log('tr1 fail', e.message); }
+  } catch (e) { console.log('google fail', e.message); }
+
+  // 2. Lingva (free Google proxy)
   try {
-    const j = await getJson('https://api.mymemory.translated.net/get?q='
-      + encodeURIComponent(text.slice(0, 450)) + '&langpair=' + from + '|' + to);
-    if (j.responseData && j.responseData.translatedText) return j.responseData.translatedText;
-  } catch (e) { console.log('tr2 fail', e.message); }
+    const r = await fetch('https://lingva.ml/api/v1/' + from + '/' + to + '/' + encodeURIComponent(text), { headers: BROWSER });
+    const j = await r.json();
+    if (j.translation) return j.translation;
+  } catch (e) { console.log('lingva fail', e.message); }
+
+  // 3. MyMemory
+  try {
+    const r = await fetch('https://api.mymemory.translated.net/get?q='
+      + encodeURIComponent(text.slice(0, 450)) + '&langpair=' + from + '|' + to
+      + '&de=YOUR_EMAIL@gmail.com', { headers: BROWSER });
+    const j = await r.json();
+    const t = j.responseData && j.responseData.translatedText;
+    if (t && !/MYMEMORY WARNING/i.test(t)) return t;
+  } catch (e) { console.log('mymemory fail', e.message); }
+
   return text;
 }
 
