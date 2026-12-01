@@ -94,5 +94,59 @@ app.post('/api/neo-chat', async (req, res) => {
 
   return reply('Sorry, I did not get that. Please ask again!');
 });
+async function tr(text, from, to) {
+  try {
+    const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
+      + from + '&tl=' + to + '&dt=t&q=' + encodeURIComponent(text));
+    return j[0].map(x => x[0]).join('');
+  } catch (e) {}
+  try {
+    const j = await getJson('https://api.mymemory.translated.net/get?q='
+      + encodeURIComponent(text) + '&langpair=' + from + '|' + to);
+    return j.responseData.translatedText;
+  } catch (e) {}
+  return text;
+}
+
+async function answerEn(msg) {
+  const lower = msg.toLowerCase();
+
+  if (/^(hi|hello|hey|namaskaram|vanakkam)\b/.test(lower))
+    return 'Hi! I am NEO, your friendly robot. Ask me anything!';
+
+  if (/^[0-9+\-*/().\s]+$/.test(msg) && /[+\-*/]/.test(msg)) {
+    try { return msg + ' = ' + Function('"use strict"; return (' + msg + ')')(); } catch (e) {}
+  }
+
+  if (/^(what('s| is) )?(the )?(current )?(time|date)( now| today)?\??$/.test(lower))
+    return 'It is ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST.';
+
+  const key = lower.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  const c = getC(key);
+  if (c) return c;
+
+  if (/\bwho(?:'s| is)\b/i.test(msg)) {
+    let t = msg.replace(/\bwho(?:'s| is)\b|\bthe\b|\bcurrent\b|\?/gi, '').trim();
+    t = t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const n = await holder(t);
+    if (n) { const r = 'The current ' + t + ' is ' + n + '.'; setC(key, r); return r; }
+  }
+
+  try {
+    let a = KEY ? await tavily(msg) : null;
+    if (!a) a = await wiki(msg);
+    if (a) { const r = short(a); setC(key, r); return r; }
+  } catch (e) { console.log(e.message); }
+  return null;
+}
+
+app.post('/api/neo-chat', async (req, res) => {
+  const raw = (req.body.message || '').toString().trim().slice(0, 300);
+  const ml = req.body.lang === 'ml';
+  const q = ml ? await tr(raw, 'ml', 'en') : raw;
+  let a = (await answerEn(q)) || 'Sorry, I did not get that. Please ask again!';
+  if (ml) a = await tr(a, 'en', 'ml');
+  res.json({ reply: a });
+});
 
 app.listen(PORT, () => console.log('NEO V17 Running!'));
