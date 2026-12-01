@@ -5,6 +5,7 @@ const PORT = process.env.PORT || 3000;
 const KEY = process.env.TAVILY_API_KEY;
 const H = { 'User-Agent': 'NEO-AI/1.0' };
 
+// ---------- cache ----------
 const cache = new Map();
 const TTL = 3 * 60 * 60 * 1000;
 const getC = k => { const v = cache.get(k); return v && Date.now() - v.t < TTL ? v.r : null; };
@@ -12,6 +13,23 @@ const setC = (k, r) => { if (cache.size > 5000) cache.clear(); cache.set(k, { r,
 
 const getJson = async u => (await fetch(u, { headers: H })).json();
 
+// ---------- translate ----------
+async function tr(text, from, to) {
+  try {
+    const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
+      + from + '&tl=' + to + '&dt=t&q=' + encodeURIComponent(text));
+    const out = j[0].map(x => x[0]).join('');
+    if (out) return out;
+  } catch (e) { console.log('tr1 fail', e.message); }
+  try {
+    const j = await getJson('https://api.mymemory.translated.net/get?q='
+      + encodeURIComponent(text.slice(0, 450)) + '&langpair=' + from + '|' + to);
+    if (j.responseData && j.responseData.translatedText) return j.responseData.translatedText;
+  } catch (e) { console.log('tr2 fail', e.message); }
+  return text;
+}
+
+// ---------- wikidata ----------
 function pickCurrent(cl) {
   const v = cl.filter(c => c.mainsnak && c.mainsnak.datavalue);
   return v.find(c => c.rank === 'preferred')
@@ -38,6 +56,7 @@ async function holder(title) {
   return null;
 }
 
+// ---------- tavily / wikipedia ----------
 async function tavily(q) {
   const r = await fetch('https://api.tavily.com/search', {
     method: 'POST',
@@ -58,56 +77,7 @@ async function wiki(q) {
 
 const short = t => { const m = t.match(/[^.!?]+[.!?]+/g); return m ? m.slice(0, 2).join(' ').trim() : t; };
 
-app.get('/', (req, res) => res.send('NEO Running - V17 ROBOT!'));
-
-app.post('/api/neo-chat', async (req, res) => {
-  const msg = (req.body.message || '').toString().trim().slice(0, 300);
-  const lower = msg.toLowerCase();
-  const reply = r => res.json({ reply: r });
-
-  if (/^(hi|hello|hey|namaskaram|vanakkam)\b/.test(lower))
-    return reply("Hi! I am NEO, your friendly robot. Ask me anything!");
-
-  if (/^[0-9+\-*/().\s]+$/.test(msg) && /[+\-*/]/.test(msg)) {
-    try { return reply(msg + ' = ' + Function('"use strict"; return (' + msg + ')')()); } catch (e) {}
-  }
-
-  if (/^(what('s| is) )?(the )?(current )?(time|date)( now| today)?\??$/.test(lower))
-    return reply('It is ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST.');
-
-  const key = lower.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-  const c = getC(key);
-  if (c) return reply(c);
-
-  if (/\bwho(?:'s| is)\b/i.test(msg)) {
-    let t = msg.replace(/\bwho(?:'s| is)\b|\bthe\b|\bcurrent\b|\?/gi, '').trim();
-    t = t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    const n = await holder(t);
-    if (n) { const r = 'The current ' + t + ' is ' + n + '.'; setC(key, r); return reply(r); }
-  }
-
-  try {
-    let a = KEY ? await tavily(msg) : null;
-    if (!a) a = await wiki(msg);
-    if (a) { const r = short(a); setC(key, r); return reply(r); }
-  } catch (e) { console.log(e.message); }
-
-  return reply('Sorry, I did not get that. Please ask again!');
-});
-async function tr(text, from, to) {
-  try {
-    const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl='
-      + from + '&tl=' + to + '&dt=t&q=' + encodeURIComponent(text));
-    return j[0].map(x => x[0]).join('');
-  } catch (e) {}
-  try {
-    const j = await getJson('https://api.mymemory.translated.net/get?q='
-      + encodeURIComponent(text) + '&langpair=' + from + '|' + to);
-    return j.responseData.translatedText;
-  } catch (e) {}
-  return text;
-}
-
+// ---------- answer in English ----------
 async function answerEn(msg) {
   const lower = msg.toLowerCase();
 
@@ -118,7 +88,7 @@ async function answerEn(msg) {
     try { return msg + ' = ' + Function('"use strict"; return (' + msg + ')')(); } catch (e) {}
   }
 
-  if (/^(what('s| is) )?(the )?(current )?(time|date)( now| today)?\??$/.test(lower))
+  if (/\b(time|date)\b/.test(lower) && lower.split(' ').length <= 6)
     return 'It is ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST.';
 
   const key = lower.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
@@ -136,17 +106,28 @@ async function answerEn(msg) {
     let a = KEY ? await tavily(msg) : null;
     if (!a) a = await wiki(msg);
     if (a) { const r = short(a); setC(key, r); return r; }
-  } catch (e) { console.log(e.message); }
+  } catch (e) { console.log('answer fail', e.message); }
   return null;
 }
+
+// ---------- routes ----------
+app.get('/', (req, res) => res.send('NEO Running - V18 MALAYALAM!'));
+
+app.get('/test-tr', async (req, res) => {
+  res.send(await tr('Hello, how are you?', 'en', 'ml'));
+});
 
 app.post('/api/neo-chat', async (req, res) => {
   const raw = (req.body.message || '').toString().trim().slice(0, 300);
   const ml = req.body.lang === 'ml';
-  const q = ml ? await tr(raw, 'ml', 'en') : raw;
-  let a = (await answerEn(q)) || 'Sorry, I did not get that. Please ask again!';
-  if (ml) a = await tr(a, 'en', 'ml');
-  res.json({ reply: a });
+  try {
+    const q = ml ? await tr(raw, 'ml', 'en') : raw;
+    let a = (await answerEn(q)) || 'Sorry, I did not get that. Please ask again!';
+    if (ml) a = await tr(a, 'en', 'ml');
+    res.json({ reply: a });
+  } catch (e) {
+    res.json({ reply: 'Sorry, something went wrong.' });
+  }
 });
 
-app.listen(PORT, () => console.log('NEO V17 Running!'));
+app.listen(PORT, () => console.log('NEO V18 Running!'));
