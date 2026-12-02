@@ -1,132 +1,165 @@
 const express = require('express');
 const app = express();
-app.use(express.json());
+
+app.use(express.json({ limit: '1mb' }));
+
 const PORT = process.env.PORT || 3000;
 const KEY = process.env.TAVILY_API_KEY;
 const H = { 'User-Agent': 'NEO-AI/1.0' };
 
+// NEO AI Engines
+const { runIntelligence } =
+  require('./src/core/intelligence');
+
+const model =
+  require('./src/core/engines/model');
+
+const {
+  createKnowledgeEngine
+} = require('./src/core/engines/knowledge');
+
+// Cache
 const cache = new Map();
 const TTL = 3 * 60 * 60 * 1000;
-const getC = k => { const v = cache.get(k); return v && Date.now() - v.t < TTL ? v.r : null; };
-const setC = (k, r) => { if (cache.size > 5000) cache.clear(); cache.set(k, { r, t: Date.now() }); };
 
-const getJson = async u => (await fetch(u, { headers: H })).json();
+const getC = k => {
+  const v = cache.get(k);
+  return v && Date.now() - v.t < TTL ? v.r : null;
+};
 
-function pickCurrent(cl) {
-  const v = cl.filter(c => c.mainsnak && c.mainsnak.datavalue);
-  return v.find(c => c.rank === 'preferred')
-    || v.find(c => !(c.qualifiers && c.qualifiers.P582))
-    || v[v.length - 1];
-}
+const setC = (k, r) => {
+  if (cache.size > 5000) cache.clear();
+  cache.set(k, { r, t: Date.now() });
+};
 
-async function holder(title) {
-  try {
-    const s = await getJson('https://www.wikidata.org/w/api.php?action=wbsearchentities&search='
-      + encodeURIComponent(title) + '&language=en&limit=5&format=json');
-    for (const it of (s.search || [])) {
-      const e = await getJson('https://www.wikidata.org/wiki/Special:EntityData/' + it.id + '.json');
-      const c = e.entities[it.id].claims || {};
-      const list = c.P1308 || c.P6 || c.P35;
-      if (!list) continue;
-      const cl = pickCurrent(list);
-      if (!cl) continue;
-      const hid = cl.mainsnak.datavalue.value.id;
-      const h = await getJson('https://www.wikidata.org/wiki/Special:EntityData/' + hid + '.json');
-      return h.entities[hid].labels.en.value;
-    }
-  } catch (e) {}
-  return null;
-}
+// HTTP JSON helper
+const getJson = async url => {
+  const response = await fetch(url, { headers: H });
 
-async function tavily(q) {
-  const r = await fetch('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + KEY
-    },
-    body: JSON.stringify({
-      query: q,
-      search_depth: 'basic',
-      include_answer: 'basic',
-      max_results: 3
-    })
-  });
-
-  if (!r.ok) {
-    throw new Error('Tavily search failed: ' + r.status);
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
   }
 
-  const data = await r.json();
+  return response.json();
+};
+
+// Tavily Search
+async function tavily(query) {
+  if (!KEY) return null;
+
+  const response = await fetch(
+    'https://api.tavily.com/search',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + KEY
+      },
+      body: JSON.stringify({
+        query,
+        search_depth: 'basic',
+        include_answer: true,
+        max_results: 3
+      })
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Tavily error: ${response.status}`);
+  }
+
+  const data = await response.json();
   return data.answer || null;
 }
 
-async function wiki(q) {
-  const s = await getJson(
-    'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='
-    + encodeURIComponent(q)
-    + '&format=json'
+// Wikipedia Search
+async function wiki(query) {
+  const search = await getJson(
+    'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' +
+    encodeURIComponent(query) +
+    '&format=json'
   );
 
-  if (!s.query || !s.query.search.length) {
-    return null;
-  }
+  if (!search.query?.search?.length) return null;
 
-  const w = await getJson(
-    'https://en.wikipedia.org/api/rest_v1/page/summary/'
-    + encodeURIComponent(s.query.search[0].title)
+  const page = await getJson(
+    'https://en.wikipedia.org/api/rest_v1/page/summary/' +
+    encodeURIComponent(search.query.search[0].title)
   );
 
-  return w.extract || null;
+  return page.extract || null;
 }
 
-// NEO AI Knowledge Engine Connection
-
-const { createKnowledgeEngine } =
-  require('./src/core/engines/knowledge');
-
+// Knowledge Engine
 const knowledgeEngine = createKnowledgeEngine({
   tavily,
   wiki
 });
 
-const short = t => { const m = t.match(/[^.!?]+[.!?]+/g); return m ? m.slice(0, 2).join(' ').trim() : t; };
-
-app.get('/', (req, res) => res.send('NEO Running - V17 ROBOT!'));
-
-app.post('/api/neo-chat', async (req, res) => {
-  const msg = (req.body.message || '').toString().trim().slice(0, 300);
-  const lower = msg.toLowerCase();
-  const reply = r => res.json({ reply: r });
-
-  if (/^(hi|hello|hey|namaskaram|vanakkam)\b/.test(lower))
-    return reply("Hi! I am NEO, your friendly robot. Ask me anything!");
-
-  if (/^[0-9+\-*/().\s]+$/.test(msg) && /[+\-*/]/.test(msg)) {
-    try { return reply(msg + ' = ' + Function('"use strict"; return (' + msg + ')')()); } catch (e) {}
-  }
-
-  if (/^(what('s| is) )?(the )?(current )?(time|date)( now| today)?\??$/.test(lower))
-    return reply('It is ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST.');
-
-  const key = lower.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-  const c = getC(key);
-  if (c) return reply(c);
-
-  if (/\bwho(?:'s| is)\b/i.test(msg)) {
-    let t = msg.replace(/\bwho(?:'s| is)\b|\bthe\b|\bcurrent\b|\?/gi, '').trim();
-    t = t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    const n = await holder(t);
-    if (n) { const r = 'The current ' + t + ' is ' + n + '.'; setC(key, r); return reply(r); }
-  }
-
-  try {
-    let a = KEY ? await tavily(msg) : null;
-    if (!a) a = await wiki(msg);
-    if (a) { const r = short(a); setC(key, r); return reply(r); }
-  } catch (e) { console.log(e.message); }
-
-  return reply('Sorry, I did not get that. Please ask again!');
+// Home Route
+app.get('/', (req, res) => {
+  res.send('NEO AI Intelligence Engine is Running!');
 });
 
-app.listen(PORT, () => console.log('NEO V17 Running!'));
+// Main NEO Chat API
+app.post('/api/neo-chat', async (req, res) => {
+  try {
+    const message = String(req.body.message || '')
+      .trim()
+      .slice(0, 300);
+
+    if (!message) {
+      return res.status(400).json({
+        success: false,
+        error: 'Message cannot be empty'
+      });
+    }
+
+    const userId = String(
+      req.body.userId || 'default-user'
+    ).slice(0, 100);
+
+    const cacheKey = message.toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const cached = getC(cacheKey);
+
+    if (cached) {
+      return res.json({
+        success: true,
+        ...cached,
+        cached: true
+      });
+    }
+
+    const result = await runIntelligence(
+      { message, userId },
+      {
+        model,
+        knowledge: knowledgeEngine
+      }
+    );
+
+    setC(cacheKey, result);
+
+    return res.json({
+      success: true,
+      ...result,
+      cached: false
+    });
+
+  } catch (error) {
+    console.error('NEO Error:', error.message);
+
+    return res.status(500).json({
+      success: false,
+      error: 'NEO AI could not process the request'
+    });
+  }
+});
+
+// Server
+app.listen(PORT, () => {
+  console.log(`NEO AI Intelligence Engine running on port ${PORT}`);
+});
