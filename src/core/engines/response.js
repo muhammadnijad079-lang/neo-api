@@ -1,4 +1,3 @@
-const response = require('./engines/response');
 function format(result, language) {
   const reply =
     typeof result === 'string'
