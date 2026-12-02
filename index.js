@@ -160,6 +160,6 @@ app.post('/api/neo-chat', async (req, res) => {
 });
 
 // Server
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`NEO AI Intelligence Engine running on port ${PORT}`);
 });
