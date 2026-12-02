@@ -69,9 +69,19 @@ async function clear({ userId }) {
 
   return { success: true };
 }
+// Delete one memory by ID
+async function remove({ userId, memoryId }) {
+  const id = getUserId(userId);
+  const memories = memoryStore.get(id) || [];
 
-module.exports = {
-  save,
-  retrieve,
-  clear
-};
+  const updated = memories.filter(
+    item => item.id !== String(memoryId)
+  );
+
+  const deleted = updated.length < memories.length;
+
+  memoryStore.set(id, updated);
+
+  return { success: true, deleted };
+}
+module.exports = { save, retrieve, clear, remove };
