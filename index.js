@@ -41,20 +41,54 @@ async function holder(title) {
 async function tavily(q) {
   const r = await fetch('https://api.tavily.com/search', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + KEY },
-    body: JSON.stringify({ query: q, search_depth: 'basic', include_answer: 'basic', max_results: 3 })
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + KEY
+    },
+    body: JSON.stringify({
+      query: q,
+      search_depth: 'basic',
+      include_answer: 'basic',
+      max_results: 3
+    })
   });
-  return (await r.json()).answer || null;
+
+  if (!r.ok) {
+    throw new Error('Tavily search failed: ' + r.status);
+  }
+
+  const data = await r.json();
+  return data.answer || null;
 }
 
 async function wiki(q) {
-  const s = await getJson('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='
-    + encodeURIComponent(q) + '&format=json');
-  if (!s.query || !s.query.search.length) return null;
-  const w = await getJson('https://en.wikipedia.org/api/rest_v1/page/summary/'
-    + encodeURIComponent(s.query.search[0].title));
+  const s = await getJson(
+    'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='
+    + encodeURIComponent(q)
+    + '&format=json'
+  );
+
+  if (!s.query || !s.query.search.length) {
+    return null;
+  }
+
+  const w = await getJson(
+    'https://en.wikipedia.org/api/rest_v1/page/summary/'
+    + encodeURIComponent(s.query.search[0].title)
+  );
+
   return w.extract || null;
 }
+
+// NEO AI Knowledge Engine Connection
+
+const { createKnowledgeEngine } =
+  require('./src/core/engines/knowledge');
+
+const knowledgeEngine = createKnowledgeEngine({
+  tavily,
+  wiki
+});
 
 const short = t => { const m = t.match(/[^.!?]+[.!?]+/g); return m ? m.slice(0, 2).join(' ').trim() : t; };
 
