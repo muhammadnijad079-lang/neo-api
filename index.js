@@ -166,3 +166,52 @@ app.post('/api/neo-chat', async (req, res) => {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`NEO AI Intelligence Engine running on port ${PORT}`);
 });
+// Save Memory
+app.post('/api/memory/save', async (req, res) => {
+  try {
+    const userId = String(req.body.userId || 'default-user').slice(0, 100);
+    const content = String(req.body.content || '').trim().slice(0, 2000);
+
+    const memoryItem = await memory.save({ userId, content });
+
+    return res.json({ success: true, memory: memoryItem });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// Retrieve Memory
+app.post('/api/memory/list', async (req, res) => {
+  try {
+    const userId = String(req.body.userId || 'default-user').slice(0, 100);
+    const query = String(req.body.query || '').trim();
+
+    const memories = await memory.retrieve({ userId, query });
+
+    return res.json({ success: true, memories });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: 'Could not retrieve memories'
+    });
+  }
+});
+
+// Clear All Memories
+app.delete('/api/memory/clear', async (req, res) => {
+  try {
+    const userId = String(req.body.userId || 'default-user').slice(0, 100);
+
+    const result = await memory.clear({ userId });
+
+    return res.json(result);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: 'Could not clear memories'
+    });
+  }
+});
