@@ -215,3 +215,26 @@ app.delete('/api/memory/clear', async (req, res) => {
     });
   }
 });
+// Delete One Memory
+app.delete('/api/memory/delete', async (req, res) => {
+  try {
+    const userId = String(req.body.userId || 'default-user').slice(0, 100);
+    const memoryId = String(req.body.memoryId || '').trim();
+
+    if (!memoryId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Memory ID is required'
+      });
+    }
+
+    const result = await memory.remove({ userId, memoryId });
+
+    return res.json(result);
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: 'Could not delete memory'
+    });
+  }
+});
