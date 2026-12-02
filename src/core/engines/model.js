@@ -1,4 +1,4 @@
-const HF_URL = 'https://router.huggingface.co/v1/chat/completions';
+const CF_URL = 'https://api.cloudflare.com/client/v4/accounts';
 
 async function generate({
   message,
@@ -7,15 +7,13 @@ async function generate({
   knowledge = [],
   reasoning = {}
 }) {
-  const token = process.env.HF_TOKEN;
-  const model = process.env.HF_MODEL;
+  const accountId = process.env.CF_ACCOUNT_ID;
+  const token = process.env.CF_API_TOKEN;
+  const model =
+    process.env.CF_MODEL || '@cf/meta/llama-3.1-8b-instruct';
 
-  if (!token) {
-    throw new Error('HF_TOKEN is not configured');
-  }
-
-  if (!model) {
-    throw new Error('HF_MODEL is not configured');
+  if (!accountId || !token) {
+    throw new Error('Cloudflare credentials are not configured');
   }
 
   const context = [
@@ -32,14 +30,16 @@ Use the provided context only when relevant.
 If you are unsure, say so.
 `;
 
-  const response = await fetch(HF_URL, {
+  const url =
+    `${CF_URL}/${accountId}/ai/run/${model}`;
+
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model,
       messages: [
         { role: 'system', content: systemPrompt },
         {
@@ -57,13 +57,16 @@ If you are unsure, say so.
 
   const data = await response.json();
 
-  if (!response.ok) {
+  if (!response.ok || !data.success) {
     throw new Error(
-      data.error?.message || `AI provider error: ${response.status}`
+      data.errors?.[0]?.message ||
+      `Cloudflare AI error: ${response.status}`
     );
   }
 
-  const reply = data.choices?.[0]?.message?.content;
+  const reply =
+    data.result?.response ||
+    data.result?.output_text;
 
   if (!reply || !reply.trim()) {
     throw new Error('AI model returned an empty response');
