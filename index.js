@@ -14,6 +14,9 @@ const { runIntelligence } =
 const model =
   require('./src/core/engines/model');
 
+ const memory =
+  require('./src/core/engines/memory');
+
 const {
   createKnowledgeEngine
 } = require('./src/core/engines/knowledge');
