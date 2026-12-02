@@ -1,7 +1,19 @@
-/**
- * NEO AI - Intelligence Engine
- * Main coordinator for all NEO AI engines.
- */
+const { process: processLanguage } =
+  require('./engines/language');
+
+const { analyze } =
+  require('./engines/reasoning');
+
+const memory = require('./engines/memory');
+
+const { createKnowledgeEngine } =
+  require('./engines/knowledge');
+
+const learning =
+  require('./engines/learning');
+
+const response =
+  require('./engines/response');
 
 async function runIntelligence(input, engines = {}) {
   const message = String(input.message || '').trim();
@@ -10,46 +22,44 @@ async function runIntelligence(input, engines = {}) {
     throw new Error('Message cannot be empty');
   }
 
+  const userId = input.userId || null;
+
   // 1. Language Engine
-  const language = engines.language
-    ? await engines.language.process(message)
-    : {
-        originalText: message,
-        normalizedText: message,
-        language: 'auto'
-      };
+  const language = await processLanguage(message);
+
+  const normalizedText =
+    language.normalizedText || language.originalText || message;
 
   // 2. Memory Engine
-  const memories = engines.memory
-    ? await engines.memory.retrieve({
-        userId: input.userId || null,
-        query: language.normalizedText
-      })
-    : [];
+  const memories = await memory.retrieve({
+    userId,
+    query: normalizedText
+  });
 
   // 3. Knowledge Engine
-  const knowledge = engines.knowledge
-    ? await engines.knowledge.search({
-        query: language.normalizedText
-      })
+  const knowledgeEngine =
+    engines.knowledge || null;
+
+  const knowledge = knowledgeEngine
+    ? await knowledgeEngine.search({ query: normalizedText })
     : [];
 
   // 4. Reasoning Engine
-  const reasoning = engines.reasoning
-    ? await engines.reasoning.analyze({
-        message: language.normalizedText,
-        memories,
-        knowledge
-      })
-    : null;
+  const reasoning = await analyze({
+    message: normalizedText,
+    memories,
+    knowledge
+  });
 
-  // 5. AI Model
-  if (!engines.model || !engines.model.generate) {
+  // 5. AI Model Engine
+  const model = engines.model;
+
+  if (!model || typeof model.generate !== 'function') {
     throw new Error('NEO AI Model is not configured yet');
   }
 
-  const result = await engines.model.generate({
-    message: language.normalizedText,
+  const result = await model.generate({
+    message: normalizedText,
     language: language.language,
     memories,
     knowledge,
@@ -57,14 +67,12 @@ async function runIntelligence(input, engines = {}) {
   });
 
   // 6. Response Engine
-  const response = engines.response
-    ? await engines.response.format(result, language)
-    : result;
+  const formatted = response.format(result, language);
 
   return {
-    reply: response.reply || String(response),
-    lang: language.language,
-    mood: response.mood || 'calm'
+    reply: formatted.reply,
+    lang: formatted.language,
+    mood: formatted.mood
   };
 }
 
