@@ -5,15 +5,8 @@ const { analyze } =
   require('./engines/reasoning');
 
 const memory = require('./engines/memory');
-
-const { createKnowledgeEngine } =
-  require('./engines/knowledge');
-
-const learning =
-  require('./engines/learning');
-
-const response =
-  require('./engines/response');
+const learning = require('./engines/learning');
+const response = require('./engines/response');
 
 async function runIntelligence(input, engines = {}) {
   const message = String(input.message || '').trim();
@@ -22,51 +15,49 @@ async function runIntelligence(input, engines = {}) {
     throw new Error('Message cannot be empty');
   }
 
-  const userId = input.userId || null;
+  const userId = input.userId || 'default-user';
 
   // 1. Language Engine
-  const language = await processLanguage(message);
-
-  const normalizedText =
-    language.normalizedText || language.originalText || message;
+  const language = processLanguage(message);
 
   // 2. Memory Engine
   const memories = await memory.retrieve({
     userId,
-    query: normalizedText
+    query: message
   });
 
-  // 3. Knowledge Engine
-  const knowledgeEngine =
-    engines.knowledge || null;
+  // 3. Learning Engine
+  const learningHistory = await learning.getLearningHistory({
+    userId
+  });
 
-  const knowledge = knowledgeEngine
-    ? await knowledgeEngine.search({ query: normalizedText })
+  // 4. Knowledge Engine
+  const knowledge = engines.knowledge
+    ? await engines.knowledge.search({ query: message })
     : [];
 
-  // 4. Reasoning Engine
+  // 5. Reasoning Engine
   const reasoning = await analyze({
-    message: normalizedText,
+    message,
     memories,
     knowledge
   });
 
-  // 5. AI Model Engine
-  const model = engines.model;
-
-  if (!model || typeof model.generate !== 'function') {
-    throw new Error('NEO AI Model is not configured yet');
+  // 6. AI Model Engine
+  if (!engines.model || typeof engines.model.generate !== 'function') {
+    throw new Error('NEO AI Model is not configured');
   }
 
-  const result = await model.generate({
-    message: normalizedText,
+  const result = await engines.model.generate({
+    message,
     language: language.language,
     memories,
     knowledge,
-    reasoning
+    reasoning,
+    learningHistory
   });
 
-  // 6. Response Engine
+  // 7. Response Engine
   const formatted = response.format(result, language);
 
   return {
