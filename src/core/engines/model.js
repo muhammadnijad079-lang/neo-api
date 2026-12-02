@@ -5,7 +5,8 @@ async function generate({
   language,
   memories = [],
   knowledge = [],
-  reasoning = {}
+  reasoning = {},
+  learningHistory = []
 }) {
   const accountId = process.env.CF_ACCOUNT_ID;
   const token = process.env.CF_API_TOKEN;
@@ -16,22 +17,48 @@ async function generate({
     throw new Error('Cloudflare credentials are not configured');
   }
 
+  const languageNames = {
+    ml: 'Malayalam',
+    ta: 'Tamil',
+    te: 'Telugu',
+    kn: 'Kannada',
+    hi: 'Hindi',
+    en: 'English'
+  };
+
+  const selectedLanguage =
+    languageNames[language] || language || 'English';
+
+  const recentLearning = learningHistory
+    .slice(-5)
+    .map(item => [
+      `Question: ${item.question || ''}`,
+      `Feedback: ${item.feedback || ''}`,
+      `Correction: ${item.correction || ''}`
+    ].join('\n'))
+    .join('\n\n');
+
   const context = [
     ...memories.map(m => `Memory: ${m.content}`),
-    ...knowledge.map(k => `Source: ${k.source}\n${k.content}`)
-  ].join('\n\n');
+    ...knowledge.map(k => `Source: ${k.source}\n${k.content}`),
+    recentLearning
+      ? `Previous learning feedback:\n${recentLearning}`
+      : ''
+  ].filter(Boolean).join('\n\n');
 
   const systemPrompt = `
 You are NEO, a helpful AI assistant.
-Reply in the user's language: ${language || 'English'}.
+
+Reply in ${selectedLanguage}.
 Give clear, accurate and useful answers.
 Do not invent facts.
-Use the provided context only when relevant.
-If you are unsure, say so.
+Use provided memories and knowledge only when relevant.
+Use previous learning feedback to improve your responses.
+Do not claim that you have permanently trained or changed your model.
+If unsure, say so.
 `;
 
-  const url =
-    `${CF_URL}/${accountId}/ai/run/${model}`;
+  const url = `${CF_URL}/${accountId}/ai/run/${model}`;
 
   const response = await fetch(url, {
     method: 'POST',
